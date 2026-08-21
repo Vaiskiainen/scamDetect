@@ -1,217 +1,79 @@
-import asyncio
-
-import logging
-
 import os
-
-import signal
-
 import sys
-
-
+import logging
 import discord
-
 from discord.ext import commands
-
 from dotenv import load_dotenv
-
 
 from database import Database
 
-
-load_dotenv()
-
-
-def setup_logging() -> None:
-
-    log_level = os.getenv("LOG_LEVEL", "INFO").upper()
-
-    logging.basicConfig(
-
-        level=getattr(logging, log_level, logging.INFO),
-
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-
-        datefmt="%Y-%m-%d %H:%M:%S",
-
-        handlers=[
-
-            logging.StreamHandler(sys.stdout),
-
-        ],
-
-    )
-
-
-    if log_level != "DEBUG":
-
-        logging.getLogger("discord.gateway").setLevel(logging.WARNING)
-
-        logging.getLogger("discord.http").setLevel(logging.WARNING)
-
-
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    handlers=[
+        logging.StreamHandler(sys.stdout),
+        logging.FileHandler("bot.log", encoding="utf-8")
+    ]
+)
 logger = logging.getLogger("scam_detect.main")
 
+load_dotenv()
+TOKEN = os.getenv("DISCORD_TOKEN")
 
-COGS = [
-
-    "cogs.settings",
-
-    "cogs.anti_scam",
-
-]
+if not TOKEN:
+    logger.critical("Error: DISCORD_TOKEN is missing from the environment. Please set it in the .env file.")
+    sys.exit(1)
 
 
 class ScamDetectBot(commands.Bot):
-
-    def __init__(self, db: Database) -> None:
-
+    def __init__(self):
         intents = discord.Intents.default()
-
         intents.message_content = True
-
         intents.members = True
-
-
+        
         super().__init__(
-
-            command_prefix=commands.when_mentioned,
-
+            command_prefix="scam!",
             intents=intents,
-
-            help_command=None,
-
+            help_command=None
         )
+        self.db = None
 
-        self.db = db
+    async def setup_hook(self):
+        self.db = Database()
+        
+        logger.info("Loading cogs...")
+        await self.load_extension("cogs.anti_scam")
+        await self.load_extension("cogs.settings")
+        logger.info("Cogs loaded successfully.")
 
-        self._ready = asyncio.Event()
-
-
-    async def setup_hook(self) -> None:
-
-        for cog in COGS:
-
-            try:
-
-                await self.load_extension(cog)
-
-                logger.info("Loaded cog: %s", cog)
-
-            except Exception as exc:
-
-                logger.error("Failed to load cog %s: %s", cog, exc, exc_info=True)
-
-
-        if os.getenv("SYNC_COMMANDS", "0") == "1":
-
+        try:
+            logger.info("Syncing global slash commands...")
             synced = await self.tree.sync()
+            logger.info(f"Successfully synced {len(synced)} command(s) globally.")
+        except Exception as e:
+            logger.error(f"Failed to sync slash commands: {e}")
 
-            logger.info("Application commands synced (%d commands).", len(synced))
-
-        else:
-
-            logger.info(
-
-                "Skipping command sync (set SYNC_COMMANDS=1 to force a sync on next start)."
-
-            )
-
-
-    async def on_ready(self) -> None:
-
-
-        if self._ready.is_set():
-
-            logger.info("Reconnected as %s.", self.user)
-
-            return
-
-
-        self._ready.set()
-
-        logger.info("Ready — logged in as %s (ID: %d).", self.user, self.user.id)
-
+    async def on_ready(self):
+        logger.info("--------------------------------------------------")
+        logger.info(f"Bot connected successfully as {self.user} (ID: {self.user.id})")
+        logger.info(f"Active in {len(self.guilds)} server(s).")
+        logger.info("--------------------------------------------------")
+        
         await self.change_presence(
-
             activity=discord.Activity(
-
-                type=discord.ActivityType.watching,
-
-                name="for scams",
-
+                type=discord.ActivityType.watching, 
+                name="for suspicious messages | /setup"
             )
-
         )
 
-
-    async def on_error(self, event: str, *args, **kwargs) -> None:
-
-        logger.exception("Unhandled exception in event '%s'", event)
-
-
-async def main() -> None:
-
-    setup_logging()
-
-
-    token = os.getenv("DISCORD_TOKEN")
-
-    if not token:
-
-        logger.critical("DISCORD_TOKEN is not set. Exiting.")
-
-        sys.exit(1)
-
-
-    db = Database(os.getenv("DB_PATH", "bot_data.db"))
-
-    await db.init()
-
-
-    bot = ScamDetectBot(db)
-
-
-    loop = asyncio.get_running_loop()
-
-
-    def _handle_signal() -> None:
-
-        logger.info("Shutdown signal received, closing bot…")
-
-        loop.create_task(bot.close())
-
-
-    for sig in (signal.SIGINT, signal.SIGTERM):
-
-        loop.add_signal_handler(sig, _handle_signal)
-
-
+def main():
+    bot = ScamDetectBot()
     try:
-
-        async with bot:
-
-            await bot.start(token)
-
+        bot.run(TOKEN)
     except discord.LoginFailure:
-
-        logger.critical("Invalid DISCORD_TOKEN. Exiting.")
-
-        sys.exit(1)
-
-    except Exception:
-
-        logger.exception("Fatal error, bot is shutting down.")
-
-        sys.exit(1)
-
-    finally:
-
-        await db.close()
-
-        logger.info("Database connection closed. Goodbye.")
-
+        logger.critical("Failed to log in: The Discord token provided is invalid.")
+    except Exception as e:
+        logger.critical(f"Bot execution stopped due to unhandled exception: {e}")
 
 if __name__ == "__main__":
-
-    asyncio.run(main())
+    main()

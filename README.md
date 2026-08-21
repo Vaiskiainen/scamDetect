@@ -29,7 +29,7 @@ A self-hosted Discord bot built with `discord.py` 2.x that automatically detects
 
 ```bash
 # 1. Clone the repository
-git clone <your-repo-url>
+git clone https://github.com/Vaiskiainen/scamDetect
 cd scamDetect
 
 # 2. Install dependencies
@@ -160,3 +160,6 @@ scamDetect/
 4. **Typosquatting detection** — each domain part is compared to brand names (discord, steam, …) using Levenshtein distance ≤ 2.
 5. **Severe scam patterns** — regex patterns always flagged regardless of URL presence (e.g. "free Nitro", "scan QR code").
 6. **Conditional scam patterns** — regex patterns flagged only when a URL is also present (e.g. "free crypto", "verify your account").
+
+
+AI was used for writing this readme (I'm very lazy)
